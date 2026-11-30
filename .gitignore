@@ -1,0 +1,109 @@
+# ==================================================
+# CMake / Ninja 构建文件
+# ==================================================
+
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+
+# ==================================================
+# C++ 编译产物
+# ==================================================
+
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.out
+
+# ==================================================
+# CUDA / TensorRT
+# ==================================================
+
+# TensorRT Engine 与 ONNX 均可重新生成
+*.engine
+*.plan
+*.onnx
+
+# 保留模型目录
+!/models/engine/.gitkeep
+!/models/onnx/.gitkeep
+
+# ==================================================
+# Python
+# ==================================================
+
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Python 虚拟环境
+.venv/
+venv/
+env/
+
+# Python 工具缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+
+# Ultralytics 训练和运行产物
+runs/
+wandb/
+*.log
+
+# ==================================================
+# 项目运行结果
+# ==================================================
+
+# 忽略推理生成的图片和视频
+/results/imgs/*
+!/results/imgs/.gitkeep
+
+/results/videos/*
+!/results/videos/.gitkeep
+
+# 日志文件
+/logs/*
+!/logs/.gitkeep
+
+# ==================================================
+# IDE / 编辑器
+# ==================================================
+
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*cache
+
+# ==================================================
+# 操作系统杂项
+# ==================================================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==================================================
+# 本地配置
+# ==================================================
+
+.env
+.env.*
+!.env.example
+CMakeUserPresets.jso
