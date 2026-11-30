@@ -2,6 +2,8 @@
 
 一个基于 **Hikrobot 工业相机 + OpenCV + YOLO11 + TensorRT + CUDA** 的 C++ 视觉项目。
 
+由 GPT 辅助完成。
+
 项目主要用于学习和搭建 RoboMaster 视觉系统的基础技术链路，逐步实现：
 
 - 工业相机图像采集
