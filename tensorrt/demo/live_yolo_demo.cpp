@@ -191,10 +191,6 @@ void inferenceWorker(std::stop_token stopToken, const hik::AppConfig& config, Sh
                 if (!state.hasFrame && state.captureFinished)
                     break;
 
-                // 采集结束且没有剩余图像
-                if (!state.hasFrame && state.captureFinished)
-                    break;
-
                 // 取走最新图像
                 packet = std::move(state.latestFrame);
 
@@ -357,12 +353,8 @@ int main(int argc, char* argv[]) {
             throw std::runtime_error("Set gain failed");
         }
 
-        if (!camera.setLatestFrame())
-            throw std::runtime_error("Set grab strategy failed");
-
         // ========== 3. 创建共享状态 ==========
         SharedState state;
-        const std::string enginePath = "models/engine/yolo11m.engine";
 
         // ========== 4. 启动相机 ==========
         if (!camera.startGrabbing())
@@ -401,11 +393,11 @@ int main(int argc, char* argv[]) {
                 if (newResult && !displayPacket.image.empty()) {
                     drawResult(displayPacket, state, config.display);
 
-                    cv::imshow("Live YOLO Detection", displayPacket.image);
+                    cv::imshow(config.display.windowName, displayPacket.image);
                 }
 
                 // 处理窗口事件
-                int key = cv::waitKey(1) & 0xFF;
+                int key = cv::waitKey(config.display.waitKeyDelayMs) & 0xFF;
 
                 if (key == 'q' || key == 'Q' || key == 27) {
                     captureThread.request_stop();
