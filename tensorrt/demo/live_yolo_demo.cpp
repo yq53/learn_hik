@@ -261,21 +261,21 @@ void inferenceWorker(std::stop_token stopToken, const hik::AppConfig& config, Sh
 void drawResult(ResultPacket& result, const SharedState& state, const hik::DisplayConfig& config) {
     cv::Mat& image = result.image;
 
-    if (config.showLabels) {
-        // 绘制类别名称、置信度、检测框
-        for (const auto& det: result.detections) {
-            cv::Point topLeft(
-                static_cast<int>(std::lround(det.x1)),
-                static_cast<int>(std::lround(det.y1))
-            );
+    // 绘制类别名称、置信度、检测框
+    for (const auto& det: result.detections) {
+        cv::Point topLeft(
+            static_cast<int>(std::lround(det.x1)),
+            static_cast<int>(std::lround(det.y1))
+        );
 
-            cv::Point bottomRight(
-                static_cast<int>(std::lround(det.x2)),
-                static_cast<int>(std::lround(det.y2))
-            );
+        cv::Point bottomRight(
+            static_cast<int>(std::lround(det.x2)),
+            static_cast<int>(std::lround(det.y2))
+        );
 
-            cv::rectangle(image, topLeft, bottomRight, cv::Scalar(0, 255, 0), 2);
+        cv::rectangle(image, topLeft, bottomRight, cv::Scalar(0, 255, 0), 2);
 
+        if (config.showLabels) {
             std::string label = std::string(hik::getCocoClassName(det.classId)) + " ("
                 + std::to_string(det.classId) + ") " + cv::format("%.2f", det.confidence);
 
@@ -289,7 +289,6 @@ void drawResult(ResultPacket& result, const SharedState& state, const hik::Displ
                 2
             );
         }
-
     }
 
     if (config.showFps) {
