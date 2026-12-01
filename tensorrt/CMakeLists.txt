@@ -6,9 +6,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(TensorRT-Enterprise CONFIG REQUIRED)   # 查找 TensorRT 11.5
-find_package(CUDAToolkit REQUIRED)  # 查找 CUDA Toolkit
+find_package(TensorRT-Enterprise CONFIG REQUIRED) # 查找 TensorRT 11.5
+find_package(CUDAToolkit REQUIRED) # 查找 CUDA Toolkit
 find_package(OpenCV REQUIRED)
+find_package(Threads REQUIRED)
+
+# 引入海康相机驱动模块
+add_subdirectory(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../hik_camera
+    ${CMAKE_CURRENT_BINARY_DIR}/hik_camera
+)
 
 # ========== inspect_engine ==========
 # Engine 信息检查程序
@@ -133,6 +140,29 @@ target_link_libraries(test_yolo PRIVATE
 )
 
 target_compile_options(test_yolo PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+)
+
+# ========== live_yolo_demo ==========
+add_executable(
+    live_yolo_demo
+    demo/live_yolo_demo.cpp
+)
+
+target_include_directories(live_yolo_demo PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(live_yolo_demo PRIVATE
+    hik_camera
+    TRT::tensorrt
+    CUDA::cudart
+    Threads::Threads
+)
+
+target_compile_options(live_yolo_demo PRIVATE
     -Wall
     -Wextra
     -Wpedantic

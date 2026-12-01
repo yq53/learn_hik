@@ -111,7 +111,6 @@ public:
     }
 
     // ========== 模型信息查询 ==========
-
     int getInputWidth() const noexcept {
         return inputWidth_;
     }
@@ -130,7 +129,6 @@ public:
 
 private:
     // ========== 模型初始化 ==========
-
     void initializeModelInfo() {
         const TensorRTModel::TensorInfo* inputTensor = nullptr;
         const TensorRTModel::TensorInfo* outputTensor = nullptr;

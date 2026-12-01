@@ -15,7 +15,6 @@ add_subdirectory(
 )
 
 # ========== enumDemo ==========
-
 add_executable(enumDemo src/enumDeviceDemo.cpp)
 
 # 海康 SDK 头文件
@@ -29,7 +28,6 @@ target_link_libraries(enumDemo PRIVATE
 )
 
 # ========== handleDemo ==========
-
 add_executable(handleDemo src/handleDemo.cpp)
 
 target_include_directories(handleDemo PRIVATE
@@ -41,7 +39,6 @@ target_link_libraries(handleDemo PRIVATE
 )
 
 # ========== classDemo ==========
-
 add_executable(classDemo src/classDemo.cpp)
 
 target_include_directories(classDemo PRIVATE
@@ -55,7 +52,6 @@ target_link_libraries(classDemo PRIVATE
 )
 
 # ========== grabImgDemo ==========
-
 add_executable(grabImgDemo src/grabImgDemo.cpp)
 
 target_include_directories(grabImgDemo PRIVATE
@@ -67,7 +63,6 @@ target_link_libraries(grabImgDemo PRIVATE
 )
 
 # ========== opencvDemo ==========
-
 add_executable(opencvDemo src/opencvDemo.cpp)
 
 target_include_directories(opencvDemo PRIVATE
@@ -81,7 +76,15 @@ target_link_libraries(opencvDemo PRIVATE
 )
 
 # ========== driverDemo ==========
-
 add_executable(driverDemo src/driverDemo.cpp)
 
-target_link_libraries(driverDemo PRIVATE hik_camera)
+target_link_libraries(driverDemo PRIVATE 
+    hik_camera
+)
+
+# ========== cameraStreamDemo ==========
+add_executable(cameraStreamDemo src/cameraStreamDemo.cpp)
+
+target_link_libraries(cameraStreamDemo PRIVATE
+    hik_camera
+)
