@@ -1,0 +1,25 @@
+# ========== 模型配置 ==========
+model:
+  engine_path: models/engine/yolo11m.engine
+
+# ========== 推理配置 ==========
+inference:
+  confidence_threshold: 0.25
+  nms_threshold: 0.45
+  max_detections: 300
+
+# ========== 相机配置 ==========
+camera:
+  trigger_mode: false
+  latest_frame: true
+
+  # null 表示不主动修改相机当前参数
+  exposure_us: null
+  gain: null
+
+# ========== 显示配置 ==========
+display:
+  window_name: "Live YOLO Detection"
+  show_labels: true
+  show_fps: true
+  wait_key_delay_ms: 1

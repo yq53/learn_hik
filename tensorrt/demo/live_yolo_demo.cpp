@@ -1,3 +1,4 @@
+#include "AppConfig.hpp"
 #include "Camera.hpp"
 #include "CocoLabels.hpp"
 #include "YOLO.hpp"
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
@@ -40,7 +43,7 @@ struct ResultPacket {
 struct SharedState {
     // 最新图像缓冲区
     std::mutex frameMutex;
-    std::condition_variable frameCv;
+    std::condition_variable_any frameCv;
 
     FramePacket latestFrame;
     bool hasFrame = false;
@@ -53,7 +56,7 @@ struct SharedState {
     bool hasResult = false;
 
     // 线程控制
-    std::atomic<bool> stopRequested { false };
+    std::atomic<bool> workerFailed { false }; // 只用于通知其他线程发生了运行错误
     std::atomic<bool> inferenceFinished { false };
 
     // 性能统计
@@ -69,7 +72,7 @@ struct SharedState {
 
 // ==================================================
 // 线程 1：相机采集
-void captureWorker(Camera& camera, SharedState& state) {
+void captureWorker(std::stop_token stopToken, Camera& camera, SharedState& state) {
     cv::Mat frame;
 
     std::uint64_t sequence = 0;
@@ -80,13 +83,17 @@ void captureWorker(Camera& camera, SharedState& state) {
     auto windowStart = Clock::now();
 
     try {
-        while (!state.stopRequested.load()) {
+        while (!stopToken.stop_requested() && !state.workerFailed.load()) {
             // 获取一帧图像
             if (!camera.read(frame)) {
                 ++failedCount;
 
                 if (failedCount >= 5) {
                     std::cerr << "[ERROR] Too many read failures\n";
+
+                    state.workerFailed.store(true);
+                    state.frameCv.notify_all();
+
                     break;
                 }
 
@@ -132,7 +139,9 @@ void captureWorker(Camera& camera, SharedState& state) {
 
     } catch (const std::exception& e) {
         std::cerr << "[Capture ERROR] " << e.what() << '\n';
-        state.stopRequested.store(true);
+
+        state.workerFailed.store(true);
+        state.frameCv.notify_all();
     }
 
     // 通知推理线程：采集已经结束
@@ -148,11 +157,16 @@ void captureWorker(Camera& camera, SharedState& state) {
 
 // ==================================================
 // 线程 2：YOLO 推理
-void inferenceWorker(const std::string& enginePath, SharedState& state) {
+void inferenceWorker(std::stop_token stopToken, const hik::AppConfig& config, SharedState& state) {
     try {
         // 在推理线程内部初始化模型
         // 保证该线程独占 YOLO 和 Execution Context
-        hik::YOLO model(enginePath);
+        hik::YOLO model(
+            config.inference.enginePath.string(),
+            config.inference.confidenceThreshold,
+            config.inference.nmsThreshold,
+            config.inference.maxDetections
+        );
 
         std::uint64_t windowFrames = 0;
         auto windowStart = Clock::now();
@@ -164,7 +178,18 @@ void inferenceWorker(const std::string& enginePath, SharedState& state) {
             {
                 std::unique_lock<std::mutex> lock(state.frameMutex);
 
-                state.frameCv.wait(lock, [&] { return state.hasFrame || state.captureFinished; });
+                const bool awakened = state.frameCv.wait(lock, stopToken, [&] {
+                    return state.hasFrame || state.captureFinished || state.workerFailed.load();
+                });
+
+                // 收到停止请求或其他线程发生错误
+                if (!awakened || stopToken.stop_requested() || state.workerFailed.load()) {
+                    break;
+                }
+
+                // 采集结束且没有剩余图像
+                if (!state.hasFrame && state.captureFinished)
+                    break;
 
                 // 采集结束且没有剩余图像
                 if (!state.hasFrame && state.captureFinished)
@@ -180,12 +205,15 @@ void inferenceWorker(const std::string& enginePath, SharedState& state) {
             auto start = Clock::now();
             auto detections = model.detect(packet.image);
             auto end = Clock::now();
-            
+
             double inferenceMs = std::chrono::duration<double, std::milli>(end - start).count();
             state.lastInferenceMs.store(inferenceMs);
 
             ++windowFrames;
             state.processedFrames.fetch_add(1);
+
+            if (stopToken.stop_requested() || state.workerFailed.load())
+                break;
 
             // 统计推理 FPS
             std::chrono::duration<double> elapsed = end - windowStart;
@@ -218,7 +246,9 @@ void inferenceWorker(const std::string& enginePath, SharedState& state) {
 
     } catch (const std::exception& e) {
         std::cerr << "[Inference ERROR] " << e.what() << '\n';
-        state.stopRequested.store(true);
+
+        state.workerFailed.store(true);
+        state.frameCv.notify_all();
     }
 
     state.inferenceFinished.store(true);
@@ -228,60 +258,82 @@ void inferenceWorker(const std::string& enginePath, SharedState& state) {
 
 // ==================================================
 // 绘制检测结果
-void drawResult(ResultPacket& result, const SharedState& state) {
+void drawResult(ResultPacket& result, const SharedState& state, const hik::DisplayConfig& config) {
     cv::Mat& image = result.image;
 
-    // 绘制检测框
-    for (const auto& det: result.detections) {
-        cv::Point topLeft(
-            static_cast<int>(std::lround(det.x1)),
-            static_cast<int>(std::lround(det.y1))
+    if (config.showLabels) {
+        // 绘制类别名称、置信度、检测框
+        for (const auto& det: result.detections) {
+            cv::Point topLeft(
+                static_cast<int>(std::lround(det.x1)),
+                static_cast<int>(std::lround(det.y1))
+            );
+
+            cv::Point bottomRight(
+                static_cast<int>(std::lround(det.x2)),
+                static_cast<int>(std::lround(det.y2))
+            );
+
+            cv::rectangle(image, topLeft, bottomRight, cv::Scalar(0, 255, 0), 2);
+
+            std::string label = std::string(hik::getCocoClassName(det.classId)) + " ("
+                + std::to_string(det.classId) + ") " + cv::format("%.2f", det.confidence);
+
+            cv::putText(
+                image,
+                label,
+                cv::Point(topLeft.x, std::max(20, topLeft.y - 8)),
+                cv::FONT_HERSHEY_SIMPLEX,
+                0.6,
+                cv::Scalar(0, 255, 0),
+                2
+            );
+        }
+
+    }
+
+    if (config.showFps) {
+        // 绘制性能信息（FPS 和推理耗时）
+        std::string status = cv::format(
+            "CAP: %.1f FPS | INF: %.1f FPS | %.1f ms",
+            state.captureFps.load(),
+            state.inferenceFps.load(),
+            result.inferenceMs
         );
-
-        cv::Point bottomRight(
-            static_cast<int>(std::lround(det.x2)),
-            static_cast<int>(std::lround(det.y2))
-        );
-
-        cv::rectangle(image, topLeft, bottomRight, cv::Scalar(0, 255, 0), 2);
-
-        std::string label = std::string(hik::getCocoClassName(det.classId)) + " ("
-            + std::to_string(det.classId) + ") " + cv::format("%.2f", det.confidence);
 
         cv::putText(
             image,
-            label,
-            cv::Point(topLeft.x, std::max(20, topLeft.y - 8)),
+            status,
+            cv::Point(20, 40),
             cv::FONT_HERSHEY_SIMPLEX,
-            0.6,
-            cv::Scalar(0, 255, 0),
+            0.8,
+            cv::Scalar(0, 255, 255),
             2
         );
     }
-
-    // 绘制性能信息
-    std::string status = cv::format(
-        "CAP: %.1f FPS | INF: %.1f FPS | %.1f ms",
-        state.captureFps.load(),
-        state.inferenceFps.load(),
-        result.inferenceMs
-    );
-
-    cv::putText(
-        image,
-        status,
-        cv::Point(20, 40),
-        cv::FONT_HERSHEY_SIMPLEX,
-        0.8,
-        cv::Scalar(0, 255, 255),
-        2
-    );
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     try {
+        // ========== 0. 读取配置 ==========
+        const std::filesystem::path projectRoot =
+            std::filesystem::weakly_canonical(HIK_PROJECT_ROOT);
+
+        std::filesystem::path configPath = argc > 1 ? argv[1] : "config/config.yaml";
+
+        // 配置文件的相对路径也以项目根目录为基准
+        if (configPath.is_relative())
+            configPath = projectRoot / configPath;
+
+        configPath = std::filesystem::absolute(configPath).lexically_normal();
+
+        const hik::AppConfig config = hik::AppConfig::load(configPath, projectRoot);
+
+        std::cout << "[OK] Configuration loaded\n";
+        std::cout << "Engine: " << config.inference.enginePath << '\n';
+
         // ========== 1. 枚举相机 ==========
         MV_CC_DEVICE_INFO_LIST deviceList {};
         int ret = MV_CC_EnumDevices(MV_USB_DEVICE, &deviceList);
@@ -292,8 +344,19 @@ int main() {
 
         // ========== 2. 初始化相机 ==========
         Camera camera(deviceList.pDeviceInfo[0]);
-        if (!camera.setTriggerMode(false))
+        if (!camera.setTriggerMode(config.camera.triggerMode))
             throw std::runtime_error("Set trigger mode failed");
+
+        if (config.camera.latestFrame && !camera.setLatestFrame())
+            throw std::runtime_error("Set grab strategy failed");
+
+        if (config.camera.exposureUs && !camera.setExposure(*config.camera.exposureUs)) {
+            throw std::runtime_error("Set exposure failed");
+        }
+
+        if (config.camera.gain && !camera.setGain(*config.camera.gain)) {
+            throw std::runtime_error("Set gain failed");
+        }
 
         if (!camera.setLatestFrame())
             throw std::runtime_error("Set grab strategy failed");
@@ -306,16 +369,13 @@ int main() {
         if (!camera.startGrabbing())
             throw std::runtime_error("Start camera failed");
 
-        cv::namedWindow("Live YOLO Detection", cv::WINDOW_NORMAL);
+        cv::namedWindow(config.display.windowName, cv::WINDOW_NORMAL);
 
         // ========== 5. 启动工作线程 ==========
-        std::thread captureThread;
-        std::thread inferenceThread;
+        std::jthread captureThread(captureWorker, std::ref(camera), std::ref(state));
+        std::jthread inferenceThread(inferenceWorker, std::cref(config), std::ref(state));
 
         try {
-            captureThread = std::thread(captureWorker, std::ref(camera), std::ref(state));
-            inferenceThread = std::thread(inferenceWorker, enginePath, std::ref(state));
-
             // ========== 6. 主线程负责显示 ==========
             ResultPacket displayPacket;
 
@@ -340,7 +400,7 @@ int main() {
 
                 // 只有新结果到达时才重新绘制
                 if (newResult && !displayPacket.image.empty()) {
-                    drawResult(displayPacket, state);
+                    drawResult(displayPacket, state, config.display);
 
                     cv::imshow("Live YOLO Detection", displayPacket.image);
                 }
@@ -349,14 +409,22 @@ int main() {
                 int key = cv::waitKey(1) & 0xFF;
 
                 if (key == 'q' || key == 'Q' || key == 27) {
-                    state.stopRequested.store(true);
+                    captureThread.request_stop();
+                    inferenceThread.request_stop();
+
                     state.frameCv.notify_all();
 
                     break;
                 }
 
-                if (state.stopRequested.load())
+                if (state.workerFailed.load()) {
+                    captureThread.request_stop();
+                    inferenceThread.request_stop();
+
+                    state.frameCv.notify_all();
+
                     break;
+                }
 
                 // 所有工作完成后退出
                 if (state.inferenceFinished.load() && !resultPending)
@@ -364,30 +432,43 @@ int main() {
             }
 
         } catch (...) {
-            state.stopRequested.store(true);
+            // 请求所有工作线程停止
+            captureThread.request_stop();
+            inferenceThread.request_stop();
+
             state.frameCv.notify_all();
 
+            // 等待采集线程退出
             if (captureThread.joinable())
                 captureThread.join();
 
+            // 采集线程退出后再停止相机
+            camera.stopGrabbing();
+
+            // 等待推理线程退出
             if (inferenceThread.joinable())
                 inferenceThread.join();
 
-            camera.stopGrabbing();
             cv::destroyAllWindows();
 
             throw;
         }
 
         // ========== 7. 关闭线程与设备 ==========
-        state.stopRequested.store(true);
+        // 请求所有工作线程停止
+        captureThread.request_stop();
+        inferenceThread.request_stop();
+
         state.frameCv.notify_all();
 
+        // 等待采集线程退出
         if (captureThread.joinable())
             captureThread.join();
 
+        // 采集线程退出后再停止相机
         camera.stopGrabbing();
 
+        // 等待推理线程退出
         if (inferenceThread.joinable())
             inferenceThread.join();
 

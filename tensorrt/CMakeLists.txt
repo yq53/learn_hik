@@ -10,6 +10,16 @@ find_package(TensorRT-Enterprise CONFIG REQUIRED) # 查找 TensorRT 11.5
 find_package(CUDAToolkit REQUIRED) # 查找 CUDA Toolkit
 find_package(OpenCV REQUIRED)
 find_package(Threads REQUIRED)
+find_package(yaml-cpp REQUIRED)
+
+# 兼容不同版本 yaml-cpp 的 CMake Target 名称
+if(TARGET yaml-cpp::yaml-cpp)
+    set(HIK_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
+elseif(TARGET yaml-cpp)
+    set(HIK_YAML_CPP_TARGET yaml-cpp)
+else()
+    message(FATAL_ERROR "yaml-cpp target not found")
+endif()
 
 # 引入海康相机驱动模块
 add_subdirectory(
@@ -160,10 +170,16 @@ target_link_libraries(live_yolo_demo PRIVATE
     TRT::tensorrt
     CUDA::cudart
     Threads::Threads
+    ${HIK_YAML_CPP_TARGET}
 )
 
 target_compile_options(live_yolo_demo PRIVATE
     -Wall
     -Wextra
     -Wpedantic
+)
+
+# 宏定义，读取项目根目录
+target_compile_definitions(live_yolo_demo PRIVATE
+    HIK_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
