@@ -1,4 +1,4 @@
-# Hikvision Camera & YOLO11 TensorRT
+# Hikrobot Camera & YOLO11 TensorRT
 
 一个基于 **Hikrobot 工业相机 + OpenCV + YOLO11 + TensorRT + CUDA** 的 C++ 视觉项目。
 
@@ -18,60 +18,73 @@
 ## 1. 项目结构
 
 ```text
-hik/
+learn_hik/
 │
-├── demo/                       # 海康相机基础 API 学习与测试
-│   ├── include/
-│   ├── src/
+├── config/                      # 程序配置文件
+│   └── config.yaml              # 模型、相机、推理及显示参数
+│
+├── demo/                        # 海康相机 SDK 基础学习与测试
+│   ├── src/                     # 各种相机 API 测试程序
 │   └── CMakeLists.txt
 │
-├── hik_camera/                 # 海康工业相机驱动封装
+├── hik_camera/                  # 海康相机驱动封装
 │   ├── include/
-│   │   └── Camera.hpp
+│   │   └── Camera.hpp           # Camera 类，封装相机操作与图像采集
 │   └── CMakeLists.txt
 │
-├── tensorrt/                   # TensorRT 推理模块
-│   ├── include/
-│   │   ├── DeviceBuffer.hpp
-│   │   ├── CudaStream.hpp
-│   │   ├── TensorRTModel.hpp
-│   │   ├── ImagePreprocessor.hpp
-│   │   ├── YoloPostprocessor.hpp
-│   │   └── YOLO.hpp
-│   │
-│   ├── demo/                   # 各模块的独立测试程序
-│   ├── inference/               # 推理模块预留目录
-│   ├── models/                  # TensorRT 子模块预留目录
-│   ├── build/                   # CMake 构建产物（不上传）
-│   └── CMakeLists.txt
+├── logs/                        # 构建日志
 │
-├── models/                     # 模型文件统一存放位置
-│   ├── pt/                     # PyTorch 模型权重
-│   │   └── yolo11m.pt
-│   ├── onnx/                   # ONNX 模型（可重新导出）
-│   └── engine/                 # TensorRT Engine（可重新构建）
+├── models/                      # 模型文件
+│   ├── pt/                      # PyTorch 权重
+│   ├── onnx/                    # ONNX 模型
+│   └── engine/                  # TensorRT Engine
 │
-├── scripts/                    # Python 模型转换及环境检查脚本
-│   ├── check_export_env.py
-│   ├── export_onnx.py
-│   └── build_engine.py
+├── results/                     # 程序输出结果
+│   ├── imgs/                    # 检测结果图片
+│   └── videos/                  # 检测结果视频
 │
-├── samples/                    # 测试输入素材
+├── samples/                     # 测试输入素材
 │   └── test/
-│       ├── imgs/
-│       └── videos/
+│       └── imgs/
 │
-├── results/                    # 程序输出结果
-│   ├── imgs/
-│   └── videos/
+├── scripts/                     # Python 模型转换脚本
+│   ├── check_export_env.py      # 检查模型导出环境
+│   ├── export_onnx.py           # PT 转 ONNX
+│   └── build_engine.py          # ONNX 转 TensorRT Engine
 │
-├── logs/                       # 构建及运行日志
+├── tensorrt/                    # TensorRT 推理模块
+│   ├── include/
+│   │   ├── AppConfig.hpp        # YAML 配置管理
+│   │   ├── CocoLabels.hpp       # COCO 类别名称映射
+│   │   ├── CudaStream.hpp       # CUDA Stream 封装
+│   │   ├── DeviceBuffer.hpp     # GPU 显存管理
+│   │   ├── TensorRTModel.hpp    # TensorRT 模型管理
+│   │   ├── ImagePreprocessor.hpp # 图像预处理
+│   │   ├── YoloPostprocessor.hpp # YOLO 后处理
+│   │   └── YOLO.hpp             # YOLO 统一推理接口
+│   │
+│   ├── demo/                    # 模块测试及演示程序
+│   │   ├── test_*.cpp           # 各模块独立测试
+│   │   ├── inspect_engine.cpp   # 检查 Engine 信息
+│   │   └── live_yolo_demo.cpp   # 相机实时 YOLO 检测
+│   │
+│   └── CMakeLists.txt           # 推理模块构建配置
 │
 ├── .gitignore
 └── README.md
 ```
 
-注意：`demo/` 和 `hik_camera/` 是相机相关的独立模块；`tensorrt/` 是神经网络推理相关的独立模块。目前各模块分别使用自己的 CMakeLists.txt。
+### 模块关系
+
+- `demo/`：学习和测试海康相机 SDK。
+- `hik_camera/`：封装相机驱动，提供统一的图像采集接口。
+- `tensorrt/`：封装 CUDA、TensorRT 和 YOLO 推理流程。
+- `config/`：集中管理程序运行参数。
+- `scripts/`：负责模型格式转换和环境检查。
+- `models/`：存放模型文件。
+- `samples/`：存放测试输入。
+- `results/`：存放程序输出。
+- `logs/`：存放构建及运行日志。
 
 ---
 
@@ -294,6 +307,57 @@ auto detections = model.detect(image);
 
 **设计原则：** 上层调用简单，底层模块职责独立。
 
+### 3.7 AppConfig.hpp
+
+位置：
+
+`tensorrt/include/AppConfig.hpp`
+
+作用：统一管理程序配置，负责 YAML 文件读取、参数解析和合法性检查。
+
+使用 `yaml-cpp` 解析配置文件，并将不同类型的参数组织成独立的配置结构体。
+
+主要包含：
+
+| 配置结构 | 作用 |
+|---|---|
+| `CameraConfig` | 相机触发模式、采集策略、曝光时间和增益 |
+| `InferenceConfig` | Engine 路径、置信度阈值、NMS 阈值和最大检测数量 |
+| `DisplayConfig` | 窗口名称、类别文字显示、FPS 显示和窗口事件处理延迟 |
+| `AppConfig` | 统一管理上述配置 |
+
+主要职责：
+
+- 加载 YAML 配置文件。
+- 将配置项转换为对应的 C++ 类型。
+- 为未提供的配置项提供默认值。
+- 检查模型文件是否存在。
+- 检查数值参数是否合法。
+- 统一处理相对路径。
+
+其中，所有相对路径均以项目根目录为基准，而不是以终端当前工作目录为基准。
+
+通过这种方式，可以将常用参数集中在 YAML 文件中管理，避免为了修改模型路径、推理阈值或相机参数而重新修改和编译 C++ 程序。
+
+### 3.8 CocoLabels.hpp
+
+位置：
+
+`tensorrt/include/CocoLabels.hpp`
+
+作用：COCO 数据集类别 ID 与类别名称之间的映射。
+
+YOLO 模型输出的 `classId` 是整数编号，例如：
+
+- 0：person
+- 2：car
+- 15：cat
+- 16：dog
+
+通过 `getCocoClassName()` 可以将类别 ID 转换为对应的类别名称。
+
+主要用于检测结果的可视化，方便观察模型实际识别到了什么目标。
+
 ---
 
 ## 4. 整体推理流程
@@ -335,6 +399,108 @@ CPU 与 GPU 的任务分工：
 | 绘制及显示 | CPU |
 
 后续可以根据性能需求，将部分预处理和后处理迁移到 GPU。
+
+### 4.2 相机实时检测
+
+实时检测程序：
+
+`tensorrt/demo/live_yolo_demo.cpp`
+
+在单张图片推理链路的基础上，进一步接入 Hikrobot 工业相机，实现连续图像采集、实时推理和结果显示。
+
+程序采用两个独立工作线程加主线程的结构：
+
+```mermaid
+flowchart TD
+    A["Hikrobot Camera"]
+    B["采集线程 captureWorker"]
+    C["最新帧缓冲区"]
+    D["推理线程 inferenceWorker"]
+    E["YOLO::detect"]
+    F["最新检测结果缓冲区"]
+    G["主线程"]
+    H["OpenCV 绘制与显示"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> H
+```
+
+#### 线程职责
+
+| 线程 | 主要工作 |
+|---|---|
+| 采集线程 | 调用 `Camera::read()` 获取相机图像，更新最新帧 |
+| 推理线程 | 等待新图像，调用 `YOLO::detect()` 执行推理 |
+| 主线程 | 获取最新检测结果、绘制检测框、显示画面和处理退出事件 |
+
+#### 线程间数据传递
+
+程序使用共享状态结构 `SharedState` 管理线程间的数据传递。
+
+主要包含：
+
+- `frameMutex`：保护最新图像缓冲区。
+- `frameCv`：通知推理线程有新图像到达。
+- `resultMutex`：保护最新检测结果。
+- `hasFrame`：标记是否存在尚未处理的图像。
+- `hasResult`：标记是否存在尚未显示的检测结果。
+- `workerFailed`：通知其他线程发生运行错误。
+- `inferenceFinished`：标记推理线程已经结束。
+
+图像和检测结果通过 `std::move()` 在缓冲区之间移交，减少不必要的数据复制。
+
+#### 最新帧覆盖策略
+
+这里没有使用传统的 FIFO 队列，而是采用单帧缓冲区。
+
+具体逻辑：
+
+1. 采集线程获取新图像。
+2. 如果推理线程尚未取走上一帧，则直接覆盖旧帧。
+3. 推理线程取走当前最新帧并执行推理。
+4. 如果主线程尚未取走上一份检测结果，则新结果覆盖旧结果。
+
+这样可以避免推理速度低于采集速度时，图像队列不断积压。
+
+程序优先保证图像的实时性，而不是保证每一帧都参与推理。
+
+#### 性能统计
+
+目前实现了以下统计：
+
+| 指标 | 含义 |
+|---|---|
+| Capture FPS | 相机图像采集帧率 |
+| Inference FPS | 模型推理帧率 |
+| Inference Time | 单帧推理耗时 |
+| Captured Frames | 累计采集帧数 |
+| Processed Frames | 累计完成推理的帧数 |
+| Overwritten Pending Frames | 被新图像覆盖的待处理帧数 |
+| Overwritten Display Results | 被新结果覆盖的待显示结果数 |
+
+实时画面可以显示采集 FPS、推理 FPS 和推理耗时。
+
+程序退出时会输出累计性能统计信息。
+
+#### 线程退出与资源管理
+
+工作线程使用 C++20 `std::jthread`。
+
+退出时：
+
+1. 调用 `request_stop()` 请求工作线程停止。
+2. 通知条件变量，唤醒可能正在等待图像的推理线程。
+3. 等待采集线程退出。
+4. 停止相机采集。
+5. 等待推理线程退出。
+6. 释放 OpenCV 窗口及相关资源。
+
+程序可以通过窗口中的 `Q`、`q` 或 `Esc` 按键退出。
 
 ---
 
@@ -410,46 +576,191 @@ Python 脚本：
 
 ## 6. Demo 与测试程序
 
-`tensorrt/demo/` 中的程序主要用于独立验证各个模块。
+项目中的 Demo 主要用于独立验证不同模块的功能。
+
+### 6.1 相机基础 Demo
+
+位置：
+
+`demo/src/`
+
+主要用于学习和测试海康 MVS SDK 的基础 API。
+
+| 程序 | 作用 |
+|---|---|
+| `enumDeviceDemo.cpp` | 枚举相机设备 |
+| `handleDemo.cpp` | 相机句柄管理 |
+| `driverDemo.cpp` | 驱动相关测试 |
+| `grabImgDemo.cpp` | 图像采集测试 |
+| `opencvDemo.cpp` | 相机图像与 OpenCV 转换 |
+| `classDemo.cpp` | 相机类封装测试 |
+| `cameraStreamDemo.cpp` | 相机连续取流测试 |
+
+### 6.2 TensorRT 测试程序
+
+位置：
+
+`tensorrt/demo/`
 
 | 程序 | 测试内容 |
 |---|---|
-| `inspect_engine.cpp` | 检查 Engine、输入输出 Tensor 信息 |
+| `inspect_engine.cpp` | 检查 Engine 及输入输出 Tensor 信息 |
 | `test_device_buffer.cpp` | 测试 GPU 显存分配与释放 |
 | `test_cuda_stream.cpp` | 测试 CUDA Stream 与数据传输 |
 | `test_trt_model.cpp` | 测试 TensorRT 模型初始化和 Tensor 绑定 |
 | `test_inference.cpp` | 测试基本推理链路 |
-| `test_preprocess.cpp` | 测试图像预处理 |
+| `test_preprocess.cpp` | 测试基础图像预处理 |
+| `test_image_preprocessor.cpp` | 测试图像预处理封装 |
 | `test_image_inference.cpp` | 测试真实图片输入与推理 |
-| `test_image_postpreprocessor.cpp` | 测试完整的图片推理及后处理 |
-| `test_yolo.cpp` | 测试统一 YOLO 接口 |
+| `test_image_postpreprocessor.cpp` | 测试图片推理及后处理 |
+| `test_yolo.cpp` | 测试统一 YOLO 推理接口 |
+| `live_yolo_demo.cpp` | 相机实时采集、YOLO 推理和结果显示 |
 
-`demo/` 则主要保留早期海康相机 SDK 的学习程序。
+这些测试程序按照开发过程逐步建立，方便独立定位不同模块的问题。
 
 ---
 
-## 7. 编译与运行
+## 7. 实时检测配置
 
-当前 TensorRT 子项目独立使用 CMake + Ninja。
+实时检测程序通过项目根目录下的 `config/config.yaml` 管理运行参数。
+
+### 7.1 配置项说明
+
+| 配置项 | 含义 | 说明 |
+|---|---|---|
+| `model.engine_path` | 模型路径 | TensorRT Engine 文件位置 |
+| `confidence_threshold` | 置信度阈值 | 范围 0～1 |
+| `nms_threshold` | NMS 阈值 | 范围 0～1 |
+| `max_detections` | 最大检测数量 | 必须大于 0 |
+| `camera.trigger_mode` | 触发模式 | `false` 为连续采集模式 |
+| `camera.latest_frame` | 最新帧策略 | 是否设置 MVS 最新图像采集策略 |
+| `camera.exposure_us` | 曝光时间 | 单位为微秒 |
+| `camera.gain` | 相机增益 | `null` 表示不修改 |
+| `display.window_name` | 窗口名称 | OpenCV 显示窗口名称 |
+| `display.show_labels` | 类别文字显示 | 控制类别名称和置信度文字 |
+| `display.show_fps` | 性能信息显示 | 控制 FPS 和推理耗时显示 |
+| `display.wait_key_delay_ms` | 窗口事件处理延迟 | 对应 `cv::waitKey()` 参数 |
+
+### 7.2 补充说明
+
+- `exposure_us` 和 `gain` 为 `null` 时，不主动修改相机当前参数。
+- `latest_frame: true` 时，程序调用 `setLatestFrame()`，设置 MVS 的 `MV_GrabStrategy_LatestImagesOnly` 策略。
+- `latest_frame: false` 时，程序不主动修改 SDK 当前采集策略。
+- MVS 采集策略与程序内部的单帧缓冲区覆盖策略属于两个不同层次。
+- `show_labels` 只控制类别名称和置信度文字，不影响检测框绘制。
+- `show_fps` 控制实时性能信息显示。
+- 所有相对路径均以项目根目录为基准，而不是终端当前工作目录。
+
+修改 YAML 后重新启动程序即可应用配置，不需要重新编译 C++ 程序。
+
+---
+
+## 8. 编译与运行
+
+当前 TensorRT 子项目使用 CMake + Ninja 构建。
+
+### 8.1 环境依赖
+
+| 组件 | 当前开发环境 |
+|---|---|
+| OS | Ubuntu 22.04 |
+| C++ | C++20 |
+| Compiler | GCC 11.4 |
+| CMake | 3.27+ |
+| Generator | Ninja |
+| OpenCV | 4.5.4 |
+| Hikrobot MVS | 5.1.1 |
+| CUDA Toolkit | 13.4 |
+| TensorRT | 11.5 |
+| yaml-cpp | 需要安装开发库 |
+
+Python 模型转换环境：
+
+| 组件 | 当前版本 |
+|---|---|
+| Python | 3.11.17 |
+| PyTorch | 2.14.1+cu132 |
+| Ultralytics | 8.4.220 |
+| ONNX | 1.17.0 |
+| ONNX Runtime | 1.31.0 |
+
+Python 环境使用 Conda 环境 `hik-yolo`。
+
+### 8.2 CMake 配置
 
 在项目根目录执行：
 
 ```bash
-# 配置项目
 cmake -S tensorrt -B tensorrt/build -G Ninja
+```
 
-# 编译统一 YOLO 测试程序
-cmake --build tensorrt/build --target test_yolo -j$(nproc)
+CMake 会自动查找以下依赖：
 
-# 运行
+- TensorRT
+- CUDA Toolkit
+- OpenCV
+- Threads
+- yaml-cpp
+
+同时会通过 `add_subdirectory()` 引入 `hik_camera` 相机驱动模块。
+
+注意：当前 MVS SDK 默认安装在 `/opt/MVS`，如果安装位置不同，需要修改 `hik_camera/CMakeLists.txt` 中的相关路径。
+
+### 8.3 编译单张图片测试程序
+
+```bash
+cmake --build tensorrt/build --target test_yolo -j"$(nproc)"
+```
+
+运行：
+
+```bash
 ./tensorrt/build/test_yolo
 ```
 
-注意：部分程序使用相对于项目根目录的模型、图片和结果路径，因此建议从项目根目录运行。
+### 8.4 编译实时检测程序
+
+```bash
+cmake --build tensorrt/build --target live_yolo_demo -j"$(nproc)"
+```
+
+### 8.5 运行实时检测程序
+
+运行前确认：
+
+1. Hikrobot 工业相机已经连接。
+2. MVS SDK 能够正常识别相机。
+3. `config/config.yaml` 中的 Engine 路径正确。
+4. 对应 TensorRT Engine 已经生成。
+5. 当前用户具有相机设备访问权限。
+
+在项目根目录执行：
+
+```bash
+./tensorrt/build/live_yolo_demo
+```
+
+也可以指定配置文件：
+
+```bash
+./tensorrt/build/live_yolo_demo config/config.yaml
+```
+
+程序默认读取：
+
+`config/config.yaml`
+
+启动后会枚举 USB 相机，并使用枚举结果中的第一个设备。
+
+实时窗口显示检测框、类别信息和性能数据。
+
+按 `Q`、`q` 或 `Esc` 可以退出程序。
+
+注意：建议始终从项目根目录启动程序，因为配置文件和其他资源路径均以项目根目录为基准。
 
 ---
 
-## 8. 当前开发环境
+## 9. 当前开发环境
 
 以下是当前开发机器上的环境记录，并非所有版本都是项目的严格最低要求。
 
@@ -474,17 +785,23 @@ Python 模型转换环境使用 Conda 环境 `hik-yolo`。
 
 ---
 
-## 9. 当前学习进度
+## 10. 当前学习进度
 
 ### 已完成
 
-- [x] 海康相机 SDK 安装与设备枚举
+#### 相机采集
+
+- [x] 海康 MVS SDK 安装与设备枚举
 - [x] 相机句柄生命周期管理
 - [x] Camera RAII 封装
 - [x] 相机图像获取与 OpenCV 转换
+- [x] 相机连续取流测试
+
+#### TensorRT 推理
+
 - [x] YOLO11m PT 权重准备
 - [x] PT → ONNX
-- [x] ONNX 验证
+- [x] ONNX 模型验证
 - [x] ONNX → TensorRT Engine
 - [x] Engine 加载与检查
 - [x] DeviceBuffer RAII 封装
@@ -495,15 +812,50 @@ Python 模型转换环境使用 Conda 环境 `hik-yolo`。
 - [x] YOLO 统一推理接口
 - [x] 单张图片完整推理测试
 
+#### 实时检测
+
+- [x] 相机实时检测程序
+- [x] 相机采集、模型推理和图像显示分离
+- [x] 多线程数据传递与同步
+- [x] 最新帧与最新结果缓冲区
+- [x] C++20 std::jthread
+- [x] 线程停止请求与资源清理
+- [x] Capture FPS 和 Inference FPS 统计
+- [x] 推理耗时统计
+- [x] COCO 类别名称映射
+- [x] 实时检测结果可视化
+
+#### 配置管理
+
+- [x] yaml-cpp 集成
+- [x] YAML 配置文件
+- [x] AppConfig 配置封装
+- [x] 配置参数合法性检查
+- [x] 项目根目录相对路径管理
+
 ### 后续规划
 
-- [ ] Camera + YOLO 实时检测
-- [ ] 实时 FPS 统计与性能分析
+#### 推理优化
+
 - [ ] TensorRT FP16 推理
-- [ ] RM开源模型加载与测试
-- [ ] 传统 OpenCV 视觉算法实践
-- [ ] 相机内外参标定
+- [ ] 进一步优化图像预处理与后处理
+- [ ] 实时推理性能测试与瓶颈分析
+- [ ] 性能数据 CSV 导出与 Python 分析
+
+#### 模型应用
+
+- [ ] RM 开源模型加载与测试
+- [ ] 根据实际需求选择或训练专用模型
+
+#### 视觉算法
+
+- [ ] 相机内参标定
+- [ ] 相机外参标定
 - [ ] PnP 位姿解算
 - [ ] EKF 状态估计
 - [ ] 目标跟踪与运动预测
-- [ ] 飞镖系统
+
+#### 工程应用
+
+- [ ] 面向实际部署设备的性能优化
+- [ ] 飞镖系统视觉与目标预测
